@@ -4,11 +4,19 @@ Every Sonar recipe composes one recipe per Sonar severity, named
 ``<library>.sonar.Blocker`` through ``<library>.sonar.Info``, and each of those
 composes the rules of that severity. In ``org.openrewrite.table.SourcesFileResults``
 a rule's row names its severity recipe as ``parentRecipe``, so one row whose
-``parentRecipe`` ends in ``.sonar.<Severity>`` is one issue: one file changed by
-one Sonar rule.
+``parentRecipe`` ends in ``.sonar.<Severity>`` is one issue: one file that one
+Sonar rule fixed or flagged. Many rules are search recipes that only mark the
+code, and a file with several violations of one rule counts once, so the counts
+are not SonarQube's issue counts.
+
+A severity recipe can also compose a group of rules, a recipe of its own in
+the library's ``.sonar.`` package (for example
+``org.openrewrite.thirdparty.sonar.StringRulesJava11``). The rules of a group
+count in its place, under the group's severity.
 
 A data table can hold the same row more than once, so each issue is counted
-once per repository, branch, file, severity and rule.
+once per repository, branch, file, severity and rule. A file a rule created has
+no ``sourcePath``, so it is told apart by its ``afterSourcePath``.
 
 Rows further down the stack (the recipes a rule itself composes) and the rows of
 the severity recipes themselves are left out, so a rule counts once per file
@@ -17,7 +25,7 @@ chart works for each library's ``SonarRules`` and for a recipe that composes
 several of them.
 
 A rule a library lists under two severities counts under whichever severity
-changed the file, so its bar in the rule view can be split between them.
+fixed or flagged the file, so its bar in the rule view can be split between them.
 
 A run of one severity recipe on its own, such as ``<library>.sonar.Major``,
 shows no issues. The table leaves out a run's top-level recipe and records its
@@ -52,11 +60,19 @@ SEVERITY_COLORS = {
 VIEWS = ("severity", "repository", "rule")
 
 _SEVERITY_PARENT = re.compile(r"\.sonar\.(Blocker|Critical|Major|Minor|Info)$")
+# A recipe in a library's ``.sonar.`` package: a severity recipe or a group.
+_SONAR_PACKAGE = re.compile(r"\.sonar\.[^.]+$")
+
+_FILE_KEY = ["repositoryOrigin", "repositoryPath", "repositoryBranch", "file"]
 
 _INK = "#1f2937"
 _MUTED_INK = "#6b7280"
 _GRID = "#e5e7eb"
 _HEAT_LOW = "#e3eefc"
+
+# Layout properties newer than the oldest Plotly this package allows.
+_HAS_BAR_CORNER_RADIUS = hasattr(go.Layout, "barcornerradius")
+_HAS_TICK_LABEL_STANDOFF = hasattr(go.layout.YAxis, "ticklabelstandoff")
 
 # Room to the right of the heatmap for its column of repository totals.
 _TOTAL_COLUMN_PX = 60
@@ -75,29 +91,48 @@ def sonar_issues(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty or "parentRecipe" not in df.columns or "recipe" not in df.columns:
         return pd.DataFrame(columns=columns)
 
-    severity = (
-        df["parentRecipe"].astype("string").str.extract(_SEVERITY_PARENT, expand=False)
-    )
-    rows = df[severity.notna()].copy()
+    df = df.copy()
+    for column in _FILE_KEY[:3]:
+        if column not in df.columns:
+            df[column] = ""
+    df["file"] = _file_paths(df)
+    df["parentRecipe"] = df["parentRecipe"].fillna("").astype(str)
+    df["recipe"] = df["recipe"].fillna("").astype(str)
+
+    severity = df["parentRecipe"].str.extract(_SEVERITY_PARENT, expand=False)
+    rows = df[severity.notna()].assign(severity=severity[severity.notna()])
     if rows.empty:
         return pd.DataFrame(columns=columns)
 
-    rows["severity"] = severity[severity.notna()]
-    rows["ruleId"] = rows["recipe"].astype(str)
+    # A child of a severity recipe in the ``.sonar.`` package is a group: count
+    # its rules instead, under the group's severity for the same file.
+    is_group = rows["recipe"].str.contains(_SONAR_PACKAGE)
+    groups = rows.loc[is_group, _FILE_KEY + ["recipe", "severity"]].rename(
+        columns={"recipe": "parentRecipe"}
+    )
+    in_group = df[df["parentRecipe"].isin(groups["parentRecipe"])].merge(
+        groups, on=_FILE_KEY + ["parentRecipe"], how="inner"
+    )
+    rows = pd.concat([rows[~is_group], in_group], ignore_index=True)
+
+    rows["ruleId"] = rows["recipe"]
+    rows = rows.drop_duplicates(subset=_FILE_KEY + ["severity", "ruleId"])
     rows["rule"] = _rule_labels(rows["ruleId"])
     rows["repository"] = _repository_labels(rows)
-    key = [
-        c
-        for c in (
-            "repositoryOrigin",
-            "repositoryPath",
-            "repositoryBranch",
-            "sourcePath",
-        )
-        if c in rows.columns
-    ]
-    rows = rows.drop_duplicates(subset=key + ["severity", "ruleId"])
     return rows[columns].reset_index(drop=True)
+
+
+def _file_paths(df: pd.DataFrame) -> pd.Series:
+    """A row's file: its ``sourcePath``, or ``afterSourcePath`` for a file a rule created."""
+    blank = pd.Series("", index=df.index, dtype="string")
+    before = df["sourcePath"].astype("string") if "sourcePath" in df.columns else blank
+    after = (
+        df["afterSourcePath"].astype("string")
+        if "afterSourcePath" in df.columns
+        else blank
+    )
+    before = before.where(before.fillna("").str.len() > 0)
+    return before.fillna(after).fillna("")
 
 
 def _rule_labels(rule_ids: pd.Series) -> pd.Series:
@@ -112,19 +147,20 @@ def _rule_labels(rule_ids: pd.Series) -> pd.Series:
 
 
 def _repository_labels(rows: pd.DataFrame) -> pd.Series:
-    """A repository's path, with its branch when the run covered several branches of it."""
-    if "repositoryPath" not in rows.columns:
-        return pd.Series("", index=rows.index)
-    path = rows["repositoryPath"].astype(str)
-    if "repositoryBranch" not in rows.columns:
-        return path
-    branch = rows["repositoryBranch"].astype(str)
-    branches_per_path = (
-        pd.DataFrame({"path": path, "branch": branch})
-        .groupby("path")["branch"]
-        .transform("nunique")
-    )
-    return path.where(branches_per_path <= 1, path + "/" + branch)
+    """A repository's path, told apart where the run covered more than one of it.
+
+    The origin goes in front when two origins share the path, and the branch
+    after it, with a ``/`` as the repository filter expects, when the run
+    covered several branches of it.
+    """
+    origin = rows["repositoryOrigin"].fillna("").astype(str)
+    path = rows["repositoryPath"].fillna("").astype(str)
+    branch = rows["repositoryBranch"].fillna("").astype(str)
+    keys = pd.DataFrame({"origin": origin, "path": path, "branch": branch})
+    origins_per_path = keys.groupby("path")["origin"].transform("nunique")
+    branches_per_repo = keys.groupby(["origin", "path"])["branch"].transform("nunique")
+    label = path.where(origins_per_path <= 1, origin + "/" + path)
+    return label.where(branches_per_repo <= 1, label + "/" + branch)
 
 
 def figure(
@@ -202,10 +238,12 @@ def _base_layout(fig: go.Figure, title: dict, height: int, legend: bool) -> go.F
         font=dict(color=_INK),
     )
     # Rounded bar ends (Plotly 5.19+) and the gap between labels and the plot
-    # are newer than the oldest Plotly this package allows, so set them only
-    # where the installed Plotly knows them.
-    _set_if_supported(fig.update_layout, barcornerradius=4)
-    _set_if_supported(fig.update_yaxes, ticklabelstandoff=8)
+    # (a later 5.x) are newer than the oldest Plotly this package allows, so set
+    # them only where the installed Plotly has them.
+    if _HAS_BAR_CORNER_RADIUS:
+        fig.update_layout(barcornerradius=4)
+    if _HAS_TICK_LABEL_STANDOFF:
+        fig.update_yaxes(ticklabelstandoff=8)
     return fig
 
 
@@ -213,24 +251,21 @@ def _layout(fig: go.Figure, title: dict, height: int, legend: bool) -> go.Figure
     """The layout of a horizontal bar chart of issue counts."""
     _base_layout(fig, title, height, legend)
     fig.update_layout(bargap=0.35)
-    fig.update_xaxes(
-        title="Issues",
-        gridcolor=_GRID,
-        zeroline=False,
-        tickformat=",d",
-        rangemode="tozero",
-    )
+    fig.update_xaxes(title="Issues", gridcolor=_GRID, zeroline=False)
     fig.update_yaxes(title=None, showgrid=False, automargin=True, ticks="")
     return fig
 
 
-def _set_if_supported(update, **properties) -> None:
-    """Set each property with ``update``, skipping any the installed Plotly rejects."""
-    for name, value in properties.items():
-        try:
-            update(**{name: value})
-        except ValueError:
-            pass
+def _count_ticks(max_count: int) -> dict:
+    """Axis settings that keep a count axis on whole numbers.
+
+    Plotly picks steps such as 0.5 for a short axis, which ``,d`` would print
+    as repeated labels, so a short axis steps by 1.
+    """
+    settings: dict = dict(tickformat=",d", rangemode="tozero")
+    if max_count < 10:
+        settings.update(tick0=0, dtick=1)
+    return settings
 
 
 def severity_figure(issues: pd.DataFrame) -> go.Figure:
@@ -269,12 +304,14 @@ def severity_figure(issues: pd.DataFrame) -> go.Figure:
     fig.update_yaxes(
         categoryorder="array", categoryarray=SEVERITY_ORDER, autorange="reversed"
     )
-    return _layout(
+    _layout(
         fig,
-        _title(issues, "Each issue is one file changed by one Sonar rule"),
+        _title(issues, "Each issue is one file that one Sonar rule fixed or flagged"),
         380,
         legend=False,
     )
+    fig.update_xaxes(**_count_ticks(int(counts.max())))
+    return fig
 
 
 def _severity_counts(
@@ -297,11 +334,15 @@ def _ranked(issues: pd.DataFrame, group: str) -> pd.Series:
 
 
 def _log_ticks(max_count: int) -> tuple[list[float], list[str]]:
-    """Colorbar ticks at 1, 10, 100, ... for a ``log10(1 + count)`` scale."""
+    """Colorbar ticks at 1, 10, 100, ... for a ``log10(1 + count)`` scale.
+
+    The largest count gets a tick of its own only when it is at least twice the
+    last power of ten, so the two labels don't overlap.
+    """
     values = [1]
     while values[-1] * 10 <= max_count:
         values.append(values[-1] * 10)
-    if max_count > values[-1]:
+    if max_count >= 2 * values[-1]:
         values.append(max_count)
     return [math.log10(1 + v) for v in values], [f"{v:,}" for v in values]
 
@@ -494,8 +535,7 @@ def rule_figure(issues: pd.DataFrame, top_n: int = 20) -> go.Figure:
             title="Issues",
             gridcolor=_GRID,
             zeroline=False,
-            tickformat=",d",
-            rangemode="tozero",
+            **_count_ticks(int(shown.max())),
         )
     )
     return fig

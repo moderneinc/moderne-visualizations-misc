@@ -52,7 +52,9 @@ check-sentence-casing = "python3 scripts/check_sentence_casing.py"
 check-png-filenames = "python3 scripts/check_png_filenames.py"
 generate-catalog = "python3 scripts/generate_catalog.py"
 check-catalog = "python3 scripts/generate_catalog.py --check"
-check-all = ["format", "check-options", "check-sentence-casing", "check-catalog", "check-png-filenames"]
+generate-sonar-specs = "python3 scripts/generate_sonar_specs.py"
+check-sonar-specs = "python3 scripts/generate_sonar_specs.py --check"
+check-all = ["format", "check-options", "check-sentence-casing", "check-catalog", "check-png-filenames", "check-sonar-specs"]
 
 [tool.semantic_release]
 version_toml = ["pyproject.toml:project.version"]

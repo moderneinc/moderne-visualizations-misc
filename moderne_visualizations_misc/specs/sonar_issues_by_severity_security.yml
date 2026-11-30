@@ -3,11 +3,13 @@ type: specs.moderne.io/v1beta/visualization
 name: io.moderne.SonarIssuesBySeveritySecurity
 displayName: Sonar issues by severity
 description: >
-  The outcome of a run of the security Sonar rules: the Sonar issues it changed, counted by
-  Sonar severity from blocker to info. Each issue is one file changed by one Sonar rule.
+  The outcome of a run of the security Sonar rules: the Sonar issues it fixed or flagged,
+  counted by Sonar severity from blocker to info. Each issue is one file that one Sonar rule
+  fixed or flagged, so a file with several violations of one rule counts once, and the
+  counts are not SonarQube issue counts.
   Switch the view to a heatmap of the repositories with the most issues by severity, or to
   a Pareto chart of the rules with the most issues and their cumulative share of all issues.
-  A rule the library lists under two severities counts under whichever one changed the file.
+  A rule the library lists under two severities counts under whichever one fixed or flagged the file.
 recipe: org.openrewrite.java.security.sonar.SonarRules
 dataTable: org.openrewrite.table.SourcesFileResults
 options:
