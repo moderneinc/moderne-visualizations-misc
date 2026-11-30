@@ -1,5 +1,7 @@
 """Shared utilities for code quality metric visualizations."""
 
+import re
+
 import pandas as pd
 import plotly.graph_objects as go
 
@@ -14,18 +16,30 @@ SEVERITY_COLORS = {
 SEVERITY_ORDER = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 
 
-def filter_repos(df: pd.DataFrame, repository_filter: list[str]) -> pd.DataFrame:
-    """Filter DataFrame by repository path, case insensitive."""
+def filter_repos(df: pd.DataFrame, repository_filter: list[str] | str) -> pd.DataFrame:
+    """Keep the rows whose repository, or repository/branch, contains one of the terms.
+
+    Matching is case insensitive and each term matches as plain text, so a term
+    such as ``c++`` or ``api(v2)`` filters rather than being read as a regular
+    expression. Blank terms are ignored, so ``["acme", ""]`` filters on
+    ``acme`` alone, and a single string is one term, not a list of characters.
+    Empty cells never match.
+    """
+    if isinstance(repository_filter, str):
+        repository_filter = [repository_filter]
+    terms = [t for t in repository_filter or [] if isinstance(t, str) and t.strip()]
     # Empty check: read_optional_csv returns a column-less frame for missing tables.
-    if not repository_filter or df.empty:
+    if not terms or df.empty:
         return df
-    pattern = "|".join(repository_filter)
+    pattern = "|".join(re.escape(term) for term in terms)
     col = "repositoryPath" if "repositoryPath" in df.columns else df.columns[1]
-    mask = df[col].str.contains(pattern, case=False, na=False)
+    # As text, so a column pandas read as numbers (e.g. all blank) still filters.
+    path = df[col].astype("string")
+    mask = path.str.contains(pattern, case=False, na=False)
     if "repositoryBranch" in df.columns:
-        combined = df[col] + "/" + df["repositoryBranch"]
+        combined = path + "/" + df["repositoryBranch"].astype("string")
         mask = mask | combined.str.contains(pattern, case=False, na=False)
-    return df[mask]
+    return df[mask.fillna(False).astype(bool)]
 
 
 def empty_figure(message: str = "No data available for the selected filters.") -> go.Figure:
