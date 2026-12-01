@@ -47,3 +47,8 @@ jobs:
         run: |
           source .venv/bin/activate
           poe check-png-filenames
+
+      - name: Check Sonar specs
+        run: |
+          source .venv/bin/activate
+          poe check-sonar-specs

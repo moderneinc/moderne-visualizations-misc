@@ -1,0 +1,38 @@
+---
+type: specs.moderne.io/v1beta/visualization
+name: io.moderne.SonarIssuesBySeverityTesting
+displayName: Sonar issues by severity
+description: >
+  The outcome of a run of the testing frameworks Sonar rules: the Sonar issues it fixed or flagged,
+  counted by Sonar severity from blocker to info. Each issue is one file that one Sonar rule
+  fixed or flagged, so a file with several violations of one rule counts once, and the
+  counts are not SonarQube issue counts.
+  Switch the view to a heatmap of the repositories with the most issues by severity, or to
+  a Pareto chart of the rules with the most issues and their cumulative share of all issues.
+  A rule the library lists under two severities counts under whichever one fixed or flagged the file.
+recipe: org.openrewrite.java.testing.sonar.SonarRules
+dataTable: org.openrewrite.table.SourcesFileResults
+options:
+  - repository_filter:
+      displayName: Repository filter
+      description: >
+        Only include data where the repository contains one of the following terms (case insensitive).
+        Branch names are appended to the repository name with a `/` separator.
+      required: false
+  - view:
+      displayName: View
+      description: >
+        The chart to show: severity (default), a bar per severity; repository, a heatmap of
+        the repositories with the most issues by severity; or rule, a Pareto chart of the
+        rules with the most issues.
+      valid:
+        - severity
+        - repository
+        - rule
+      required: false
+  - top_n:
+      displayName: Top N
+      type: Integer
+      description: >
+        How many repositories (repository view) or rules (rule view) to show, the most issues first. (default: 20)
+      required: false
