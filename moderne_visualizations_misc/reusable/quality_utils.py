@@ -42,6 +42,20 @@ def filter_repos(df: pd.DataFrame, repository_filter: list[str] | str) -> pd.Dat
     return df[mask.fillna(False).astype(bool)]
 
 
+def repository_with_branch(df: pd.DataFrame) -> pd.Series:
+    """Return ``repositoryPath/repositoryBranch`` for each row, as text.
+
+    Both columns are read as text, so a column pandas read as numbers (for
+    example, every branch is ``2024``) still joins. An empty cell becomes an
+    empty string rather than NA, so rows from different repositories with a
+    blank branch keep distinct keys (``acme/one/`` and ``acme/two/``) and are
+    not merged by ``drop_duplicates``.
+    """
+    path = df["repositoryPath"].astype("string").fillna("")
+    branch = df["repositoryBranch"].astype("string").fillna("")
+    return (path + "/" + branch).astype(object)
+
+
 def empty_figure(message: str = "No data available for the selected filters.") -> go.Figure:
     """Create an empty figure with a centered message."""
     fig = go.Figure()
