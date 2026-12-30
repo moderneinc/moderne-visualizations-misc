@@ -4,8 +4,8 @@ name: io.moderne.FindCobolRelationships
 displayName: Find COBOL relationships
 description: >
   This diagram shows relationships between different COBOL resources.
-recipe: org.openrewrite.cobol.search.FindRelationships
-dataTable: org.openrewrite.cobol.table.CobolRelationships
+recipe: org.openrewrite.mainframe.cobol.search.FindRelationships
+dataTable: org.openrewrite.mainframe.cobol.table.CobolRelationships
 options:
   - node_shape:
       displayName: Node shape

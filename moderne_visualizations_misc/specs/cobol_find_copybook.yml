@@ -5,5 +5,5 @@ displayName: Find COBOL copybook relationships
 description: >
   This diagram shows which COBOL copybooks are used by which COBOL sources with a directed graph visualization.
   Missing copybooks are highlighted in red.
-recipe: org.openrewrite.cobol.search.FindCopybook
-dataTable: org.openrewrite.cobol.table.CopybookSource
+recipe: org.openrewrite.mainframe.cobol.search.FindCopybook
+dataTable: org.openrewrite.mainframe.cobol.table.CopybookSource
