@@ -4,8 +4,8 @@ name: io.moderne.FindCobolRelationshipsDataGrid
 displayName: COBOL relationships data grid
 description: >
   Reports the relationships between different COBOL resources. Includes COBOL sources, Copybooks, Link-edit cards, DB2 access, and others.
-recipe: org.openrewrite.cobol.search.FindRelationships
-dataTable: org.openrewrite.cobol.table.CobolRelationships
+recipe: org.openrewrite.mainframe.cobol.search.FindRelationships
+dataTable: org.openrewrite.mainframe.cobol.table.CobolRelationships
 options:
   - filter_resources_related_to:
       displayName: Show only resources related to
